@@ -1,0 +1,10 @@
+{
+  "name": "wrist-agent-backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test worker.test.mjs",
+    "deploy": "npx wrangler@4 deploy"
+  },
+  "engines": { "node": ">=22" }
+}

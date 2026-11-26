@@ -1,0 +1,15 @@
+{
+  "worker_url": "https://wrist-agent.<you>.workers.dev",
+  "mac_token": "<set by setup.sh>",
+  "projects": {
+    "blog": "~/code/my-blog",
+    "api": "~/code/my-api"
+  },
+  "coder": "claude",
+  "claude_path": "claude",
+  "claude_args": ["--permission-mode", "acceptEdits"],
+  "codex_path": "codex",
+  "codex_args": ["--full-auto"],
+  "code_timeout_minutes": 30,
+  "youtube_api_key": ""
+}

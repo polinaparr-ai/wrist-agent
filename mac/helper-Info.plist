@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>com.wristagent.eventkit</string>
+  <key>CFBundleName</key><string>wa-eventkit</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Wrist Agent reads and adds calendar events when you ask from your watch.</string>
+  <key>NSCalendarsUsageDescription</key><string>Wrist Agent reads and adds calendar events when you ask from your watch.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>Wrist Agent reads and adds reminders when you ask from your watch.</string>
+  <key>NSRemindersUsageDescription</key><string>Wrist Agent reads and adds reminders when you ask from your watch.</string>
+</dict>
+</plist>

@@ -1,0 +1,22 @@
+name = "wrist-agent"
+main = "worker.mjs"
+compatibility_date = "2026-11-25"
+workers_dev = true
+
+[vars]
+USER_NAME = ""   # setup.sh fills in your first name
+TIMEZONE = "UTC"  # setup.sh fills in your time zone
+OPENAI_MODEL = "gpt-5-mini"
+TRANSCRIPTION_MODEL = "gpt-4o-transcribe"
+
+# Same database the old version used. Find the id with:  npx wrangler d1 list
+[[d1_databases]]
+binding = "DB"
+database_name = "wrist-agent"
+database_id = "REPLACE_WITH_DATABASE_UUID"
+
+# Secrets (set with `npx wrangler secret put NAME`, never in this file):
+#   GATEWAY_TOKEN        - existing; the watch/iPhone use it
+#   MAC_TOKEN            - new; the Mac agent uses it
+#   OPENAI_API_KEY       - existing
+#   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN - Gmail (from mac/google_auth.py)

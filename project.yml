@@ -1,0 +1,70 @@
+# Xcode project definition. Don't run xcodegen directly: run  bash setup.sh --xcode
+# (it fills in WA_BUNDLE_ID and WA_TEAM_ID from your .wristagent.env).
+name: WristAgent
+options:
+  deploymentTarget:
+    iOS: "17.0"
+    watchOS: "10.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "2.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ${WA_TEAM_ID}
+targets:
+  WristAgent:
+    type: application
+    platform: iOS
+    sources: [Phone, Shared]
+    dependencies:
+      - target: WristAgentWatch
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${WA_BUNDLE_ID}
+        TARGETED_DEVICE_FAMILY: "1"
+    info:
+      path: Phone/Info.plist
+      properties:
+        CFBundleDisplayName: Wrist Agent
+        UILaunchScreen: {}
+        CFBundleURLTypes:
+          - CFBundleURLName: wristagent
+            CFBundleURLSchemes: [wristagent]
+  WristAgentWatch:
+    type: application
+    platform: watchOS
+    sources: [Watch, Shared]
+    dependencies:
+      - target: WristAgentWidget
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${WA_BUNDLE_ID}.watchkitapp
+        TARGETED_DEVICE_FAMILY: "4"
+    info:
+      path: Watch/Info.plist
+      properties:
+        CFBundleDisplayName: Wrist Agent
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: ${WA_BUNDLE_ID}
+        NSMicrophoneUsageDescription: Wrist Agent records your request or note when you tap Ask or Make a note.
+        UIBackgroundModes: [audio]
+        CFBundleURLTypes:
+          - CFBundleURLName: wristagent
+            CFBundleURLSchemes: [wristagent]
+  WristAgentWidget:
+    type: app-extension
+    platform: watchOS
+    sources: [Widget]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ${WA_BUNDLE_ID}.watchkitapp.widget
+        TARGETED_DEVICE_FAMILY: "4"
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Wrist Agent
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
