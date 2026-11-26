@@ -1,10 +1,9 @@
-# Wrist Agent ⌚️✨
+# Wrist Agent
 
 **A voice AI agent for Apple Watch.** Tap, speak, and it answers or does the thing: it checks your calendar, replies to email, adds reminders, plays a song, or has Claude Code edit a project on your Mac.
 
-It's inspired by AI voice rings, but runs on the watch you already wear. You host it yourself on free tiers, and your data stays in your own accounts.
+It's inspired by AI voice gadgets, but runs on the watch you already wear. You host it yourself on free tiers, and your data stays in your own accounts.
 
-> 🎥 *Demo video coming soon*
 
 ## What it does
 
