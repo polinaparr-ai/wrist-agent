@@ -48,7 +48,7 @@ It's inspired by AI voice rings, but runs on the watch you already wear. You hos
 ## Install (about 15 minutes)
 
 ```bash
-git clone https://github.com/<you>/wrist-agent.git
+git clone https://github.com/polinaparr-ai/wrist-agent.git
 cd wrist-agent
 bash setup.sh
 ```
