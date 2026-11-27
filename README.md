@@ -1,3 +1,5 @@
+<img src="media/icon.png" width="96" alt="Wrist Agent icon: a friendly little watch" align="right">
+
 # Wrist Agent
 
 **A voice AI agent for Apple Watch.** Tap, speak, and it answers or does the thing: it checks your calendar, replies to email, adds reminders, plays a song, or has Claude Code edit a project on your Mac.
