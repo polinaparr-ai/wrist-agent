@@ -7,16 +7,20 @@ enum Mode: String, Codable { case ask, note }
 enum Phase: Equatable {
     case idle
     case recording(Mode, Date)
-    case working(String)
+    case working(String, transcript: String?)
     case reply(transcript: String, message: String, action: PendingAction?)
     case failed(String)
 }
 
 @MainActor
-final class Agent: NSObject, ObservableObject, AVAudioRecorderDelegate {
+final class Agent: NSObject, ObservableObject, AVAudioRecorderDelegate, AVSpeechSynthesizerDelegate {
     @Published var phase: Phase = .idle
     @Published var hasDraft = false
     @Published var deciding = false
+    @Published var level: CGFloat = 0      // live microphone level, 0...1
+    @Published var speaking = false
+
+    private var meterTimer: Timer?
 
     private var recorder: AVAudioRecorder?
     private var capTimer: Timer?
@@ -31,6 +35,7 @@ final class Agent: NSObject, ObservableObject, AVAudioRecorderDelegate {
 
     override init() {
         super.init()
+        speaker.delegate = self
         if FileManager.default.fileExists(atPath: audioURL.path),
            let data = try? Data(contentsOf: draftURL),
            let saved = try? JSONDecoder().decode(Draft.self, from: data) {
@@ -68,9 +73,13 @@ final class Agent: NSObject, ObservableObject, AVAudioRecorderDelegate {
                 AVEncoderBitRateKey: 32000,
             ])
             recorder?.delegate = self
+            recorder?.isMeteringEnabled = true
             guard recorder?.record() == true else { throw GatewayError.server("Could not start recording.") }
             phase = .recording(mode, Date())
             WKInterfaceDevice.current().play(.start)
+            meterTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.updateLevel() }
+            }
             // Safety cap: 15 minutes, then send what we have.
             capTimer = Timer.scheduledTimer(withTimeInterval: 900, repeats: false) { [weak self] _ in
                 Task { @MainActor in await self?.stopAndSend() }
@@ -82,7 +91,17 @@ final class Agent: NSObject, ObservableObject, AVAudioRecorderDelegate {
         }
     }
 
+    private func updateLevel() {
+        guard let recorder, recorder.isRecording else { return }
+        recorder.updateMeters()
+        let db = recorder.averagePower(forChannel: 0)          // about -60 (quiet) to 0 (loud)
+        let normalised = CGFloat(max(0, min(1, (db + 50) / 45)))
+        level = level * 0.5 + normalised * 0.5
+    }
+
     private func stopRecorder() {
+        meterTimer?.invalidate(); meterTimer = nil
+        level = 0
         capTimer?.invalidate(); capTimer = nil
         recorder?.stop(); recorder = nil
         try? AVAudioSession.sharedInstance().setActive(false)
@@ -102,7 +121,7 @@ final class Agent: NSObject, ObservableObject, AVAudioRecorderDelegate {
         do {
             let gateway = try Gateway.current()
             if current.transcript == nil {
-                phase = .working("Transcribing…")
+                phase = .working("Listening back…", transcript: nil)
                 let text = try await gateway.transcribe(audioURL)
                 current.transcript = text
                 try saveDraft(current) // a retry won't transcribe again
@@ -110,13 +129,13 @@ final class Agent: NSObject, ObservableObject, AVAudioRecorderDelegate {
             let text = current.transcript ?? ""
             switch current.mode {
             case .note:
-                phase = .working("Saving note…")
+                phase = .working("Saving note…", transcript: text)
                 let r = try await gateway.saveNote(text, id: current.id)
                 clearDraft()
                 phase = .reply(transcript: text, message: r.message, action: nil)
                 WKInterfaceDevice.current().play(.success)
             case .ask:
-                phase = .working("Thinking…")
+                phase = .working("Thinking…", transcript: text)
                 let r = try await gateway.ask(text, id: current.id)
                 clearDraft()
                 phase = .reply(transcript: text, message: r.message, action: r.action)
@@ -142,6 +161,17 @@ final class Agent: NSObject, ObservableObject, AVAudioRecorderDelegate {
             WKInterfaceDevice.current().play(.failure)
         }
     }
+
+    /// Stop recording without sending anything.
+    func cancelRecording() {
+        guard case .recording = phase else { return }
+        stopRecorder()
+        clearDraft()
+        phase = .idle
+        WKInterfaceDevice.current().play(.click)
+    }
+
+    func stopSpeaking() { speaker.stopSpeaking(at: .immediate) }
 
     func discard() {
         stopRecorder()
@@ -173,6 +203,16 @@ final class Agent: NSObject, ObservableObject, AVAudioRecorderDelegate {
         hasDraft = false
     }
 
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.speaking = true }
+    }
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.speaking = false }
+    }
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.speaking = false }
+    }
+
     nonisolated func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
         Task { @MainActor in
             guard case .recording = self.phase else { return }
@@ -190,43 +230,72 @@ final class Agent: NSObject, ObservableObject, AVAudioRecorderDelegate {
 
 // MARK: - UI
 
-struct BigButton: View {
-    let title: String
-    let symbol: String
-    let color: Color
-    let action: () -> Void
+struct HomeView: View {
+    @ObservedObject var agent: Agent
+    @State private var showSettings = false
+
     var body: some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: symbol).font(.system(size: 26, weight: .semibold))
-                Text(title).font(.headline)
+        NavigationStack {
+            Group {
+                if agent.hasDraft { DraftView(agent: agent) } else { launcher }
             }
-            .frame(maxWidth: .infinity, minHeight: 70)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showSettings = true } label: { Image(systemName: "gearshape.fill") }
+                        .accessibilityLabel("Settings")
+                }
+            }
+            .sheet(isPresented: $showSettings) { WatchSettingsView() }
+            .containerBackground(LinearGradient(colors: [Theme.violet.opacity(0.35), Color.black],
+                                                startPoint: .top, endPoint: .bottom), for: .navigation)
         }
-        .tint(color)
-        .buttonStyle(.borderedProminent)
+    }
+
+    private var launcher: some View {
+        VStack(spacing: 8) {
+            Spacer(minLength: 0)
+            Button { Task { await agent.start(.ask) } } label: {
+                Orb(size: 88)   // still on the home screen to save battery
+                    .overlay(Image(systemName: "waveform").font(.system(size: 30, weight: .semibold)).foregroundStyle(Color.white))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Ask agent")
+            Text("Tap to ask").font(.footnote).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            Button { Task { await agent.start(.note) } } label: {
+                Label("Make a note", systemImage: "mic.fill").font(.footnote.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .tint(Theme.amber)
+        }
     }
 }
 
-struct HomeView: View {
+struct DraftView: View {
     @ObservedObject var agent: Agent
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "tray.and.arrow.up.fill").font(.title2).foregroundStyle(Theme.amber)
+            Text("A recording is waiting to send.").font(.footnote).multilineTextAlignment(.center)
+            Button { Task { await agent.send() } } label: { Label("Send now", systemImage: "arrow.up.circle.fill").frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent).tint(Theme.blue)
+            Button("Discard", role: .destructive) { agent.discard() }
+        }
+    }
+}
+
+struct WatchSettingsView: View {
     @AppStorage("speak") private var speak = true
     @AppStorage("autoListen") private var autoListen = false
     var body: some View {
-        ScrollView {
-            VStack(spacing: 8) {
-                if agent.hasDraft {
-                    Text("An unsent recording is saved.").font(.footnote)
-                    Button("Retry") { Task { await agent.send() } }.tint(.blue)
-                    Button("Discard", role: .destructive) { agent.discard() }
-                } else {
-                    BigButton(title: "Ask agent", symbol: "sparkles", color: .green) { Task { await agent.start(.ask) } }
-                    BigButton(title: "Make a note", symbol: "mic.fill", color: .orange) { Task { await agent.start(.note) } }
-                }
-                Toggle("Speak replies", isOn: $speak).font(.footnote)
-                Toggle("Listen on open", isOn: $autoListen).font(.footnote)
-            }
+        List {
+            Toggle(isOn: $speak) { Label("Speak replies", systemImage: "speaker.wave.2.fill") }
+            Toggle(isOn: $autoListen) { Label("Listen on open", systemImage: "ear") }
+            Text("Change your server, model and plugins from the iPhone app.")
+                .font(.footnote).foregroundStyle(.secondary)
         }
+        .navigationTitle("Settings")
     }
 }
 
@@ -234,16 +303,69 @@ struct RecordingView: View {
     @ObservedObject var agent: Agent
     let mode: Mode
     let started: Date
+    private var colors: [Color] { mode == .ask ? Theme.askColors : Theme.noteColors }
+
     var body: some View {
-        VStack(spacing: 8) {
-            Text(mode == .ask ? "Listening…" : "Recording note…").font(.headline)
-            Text(started, style: .timer).font(.system(.title3, design: .monospaced)).foregroundStyle(.secondary)
-            Button { Task { await agent.stopAndSend() } } label: {
-                Image(systemName: "stop.fill").font(.system(size: 34)).frame(maxWidth: .infinity, minHeight: 70)
+        VStack(spacing: 6) {
+            HStack {
+                Text(mode == .ask ? "Listening" : "Note").font(.headline)
+                Spacer()
+                Text(started, style: .timer).font(.system(.footnote, design: .monospaced)).foregroundStyle(.secondary)
             }
-            .tint(.red).buttonStyle(.borderedProminent)
-            Text("Tap to stop and send").font(.caption2).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            Button { Task { await agent.stopAndSend() } } label: {
+                Orb(size: 92, colors: colors, level: agent.level, animating: true)
+                    .overlay(Image(systemName: "stop.fill").font(.system(size: 26, weight: .bold)).foregroundStyle(Color.white))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Stop and send")
+            Spacer(minLength: 0)
+            HStack {
+                Button(role: .cancel) { agent.cancelRecording() } label: { Image(systemName: "xmark") }
+                    .accessibilityLabel("Cancel recording")
+                Text("Tap the orb to send").font(.caption2).foregroundStyle(.secondary)
+            }
         }
+    }
+}
+
+struct WorkingView: View {
+    let stage: String
+    let transcript: String?
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                Orb(size: 64, animating: true)
+                Text(stage).font(.headline)
+                if let transcript, !transcript.isEmpty {
+                    Text("\u{201C}\(transcript)\u{201D}")
+                        .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(5)
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+struct ActionCard: View {
+    @ObservedObject var agent: Agent
+    let action: PendingAction
+    var body: some View {
+        let kind = Theme.kind(action.kind)
+        VStack(alignment: .leading, spacing: 8) {
+            Label(kind.title, systemImage: kind.symbol).font(.headline).foregroundStyle(Theme.blue)
+            Text(action.summary).font(.footnote).lineLimit(8)
+            Button { Task { await agent.decide(action, approve: true) } } label: {
+                Label("Confirm", systemImage: "checkmark").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent).tint(.green)
+            Button("Cancel", role: .cancel) { Task { await agent.decide(action, approve: false) } }
+                .buttonStyle(.bordered)
+            if agent.deciding { ProgressView().frame(maxWidth: .infinity) }
+        }
+        .disabled(agent.deciding)
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.08)))
     }
 }
 
@@ -254,27 +376,47 @@ struct ReplyView: View {
     let action: PendingAction?
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(message).font(.body)
-                if let action {
-                    Divider()
-                    Text(action.summary).font(.footnote).foregroundStyle(.secondary)
-                    HStack {
-                        Button("Cancel") { Task { await agent.decide(action, approve: false) } }
-                        Button("Confirm") { Task { await agent.decide(action, approve: true) } }.tint(.green)
-                    }
-                    .disabled(agent.deciding)
-                    if agent.deciding { ProgressView() }
+            VStack(alignment: .leading, spacing: 10) {
+                Text(transcript)
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Capsule().fill(Color.white.opacity(0.1)))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                HStack(alignment: .top, spacing: 6) {
+                    Orb(size: 14, animating: agent.speaking).padding(.top, 3)
+                    Text(message).font(.body)
                 }
-                Divider()
-                Text("You said: " + transcript).font(.caption2).foregroundStyle(.secondary)
+                if let action { ActionCard(agent: agent, action: action) }
                 HStack {
+                    if agent.speaking {
+                        Button { agent.stopSpeaking() } label: { Image(systemName: "speaker.slash.fill") }
+                            .accessibilityLabel("Stop speaking")
+                    }
                     Button("Done") { agent.done() }
                     if action == nil {
                         Button { agent.done(); Task { await agent.start(.ask) } } label: { Image(systemName: "mic.fill") }
-                            .tint(.green)
+                            .tint(Theme.blue)
+                            .accessibilityLabel("Ask a follow-up")
                     }
                 }
+            }
+        }
+    }
+}
+
+struct FailedView: View {
+    @ObservedObject var agent: Agent
+    let error: String
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill").font(.title2).foregroundStyle(Theme.amber)
+                Text(error).font(.footnote).multilineTextAlignment(.center)
+                if agent.hasDraft {
+                    Button { Task { await agent.send() } } label: { Label("Retry", systemImage: "arrow.clockwise").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent).tint(Theme.blue)
+                }
+                Button("Back") { agent.phase = .idle }
             }
         }
     }
@@ -292,18 +434,13 @@ struct RootView: View {
             switch agent.phase {
             case .idle: HomeView(agent: agent)
             case .recording(let mode, let started): RecordingView(agent: agent, mode: mode, started: started)
-            case .working(let text): VStack(spacing: 10) { ProgressView(); Text(text).font(.footnote) }
+            case .working(let stage, let transcript): WorkingView(stage: stage, transcript: transcript)
             case .reply(let t, let m, let a): ReplyView(agent: agent, transcript: t, message: m, action: a)
-            case .failed(let error):
-                ScrollView {
-                    VStack(spacing: 8) {
-                        Text(error).font(.footnote)
-                        if agent.hasDraft { Button("Retry") { Task { await agent.send() } }.tint(.blue) }
-                        Button("Back") { agent.phase = .idle }
-                    }
-                }
+            case .failed(let error): FailedView(agent: agent, error: error)
             }
         }
+        .animation(.easeInOut(duration: 0.25), value: agent.phase)
+        .tint(Theme.blue)
         .onAppear { listenIfWanted() }
         .onOpenURL { url in
             // Watch-face complication: wristagent://ask

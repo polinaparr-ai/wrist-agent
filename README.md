@@ -10,7 +10,7 @@ It's inspired by AI voice gadgets, but runs on the watch you already wear. You h
 | On your watch | What happens |
 |---|---|
 | **Make a note** | Records as long as you talk, transcribes it, and saves it. You can search it in the iPhone app. |
-| **Ask agent** | An AI agent (OpenAI, Claude or another model you choose) with long-term memory answers (and can read the answer aloud) or acts using its tools. |
+| **Tap the orb** (Ask) | An AI agent (OpenAI, Claude or another model you choose) with long-term memory answers (and can read the answer aloud) or acts using its tools. |
 | Watch-face buttons | One-tap **Ask**, **Note** or **Open** buttons on your watch face. |
 
 **What the agent can do:**
@@ -66,7 +66,7 @@ The script:
 Then in Xcode:
 1. Choose your **iPhone** at the top and press ▶ (Run).
 2. Switch the scheme to **WristAgentWatch**, choose your **Apple Watch**, and press ▶ again.
-3. Scan the QR code. Then open Wrist Agent on your watch and tap **Ask agent**.
+3. Scan the QR code. Then open Wrist Agent on your watch and tap the orb.
 
 You can re-run `bash setup.sh` at any time. It skips finished steps and shows the QR code again. If you only need to rebuild the Xcode project, run `bash setup.sh --xcode`.
 
@@ -176,7 +176,7 @@ cd backend && npm test      # 21 tests; uses Node's built-in SQLite in place of 
 ```
 
 The code is laid out as follows:
-- `Watch/`, `Phone/`, `Shared/` and `Widget/`: the SwiftUI apps and watch-face buttons
+- `Watch/`, `Phone/`, `Shared/` and `Widget/`: the SwiftUI apps and watch-face buttons (`Shared/Theme.swift` holds the colours and the animated orb)
 - `backend/worker.mjs`: the Cloudflare Worker (routes, tools, agent loop)
 - `backend/providers.mjs`: model providers. Add a new one by returning `{ start, next }` from a function here.
 - `backend/mcp.mjs`: the MCP client for plugins

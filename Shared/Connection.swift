@@ -143,6 +143,24 @@ struct Fact: Decodable, Identifiable {
     let fact: String
 }
 
+struct HealthReply: Decodable {
+    struct Model: Decodable { let provider: String?; let name: String?; let problem: String? }
+    let status: String
+    let model: Model?
+    let transcription: Bool?
+    let gmail: Bool?
+    let mac_token: Bool?
+    let mcp_servers: Int?
+    let mcp_problem: String?
+}
+
+struct PluginsReply: Decodable {
+    struct Tool: Decodable, Identifiable { let name: String; let confirm: Bool; let description: String; var id: String { name } }
+    let servers: [String]
+    let errors: [String]
+    let tools: [Tool]
+}
+
 private struct Transcript: Decodable { let transcript: String }
 private struct NotesReply: Decodable { let notes: [Note] }
 struct JobsReply: Decodable { let jobs: [Job]; let mac: MacStatus }
@@ -170,7 +188,8 @@ struct Gateway {
     }
 
     private func call(_ method: String, _ path: String, body: Data? = nil,
-                      type: String = "application/json", timeout: TimeInterval = 60) async throws -> Data {
+                      type: String = "application/json", timeout: TimeInterval = 60,
+                      acceptAnyStatus: Bool = false) async throws -> Data {
         let base = try settings.validatedURL().absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard let url = URL(string: base + "/" + path) else { throw GatewayError.invalidSettings }
         var request = URLRequest(url: url)
@@ -186,7 +205,7 @@ struct Gateway {
             throw GatewayError.server("Couldn't reach Wrist Agent (\(error.localizedDescription)).")
         }
         guard let http = response as? HTTPURLResponse else { throw GatewayError.server("No response from the gateway.") }
-        guard (200..<300).contains(http.statusCode) else {
+        guard acceptAnyStatus || (200..<300).contains(http.statusCode) else {
             let reply = try? JSONDecoder().decode(StatusReply.self, from: data)
             throw GatewayError.server(reply?.message ?? "Gateway error \(http.statusCode).")
         }
@@ -226,6 +245,11 @@ struct Gateway {
         return try decode(R.self, try await call("POST", "memory", body: json(["text": text]))).message
     }
     func deleteFact(_ id: Int) async throws { _ = try await call("DELETE", "memory/\(id)") }
+    /// Server status: which model is live, Gmail, plugins. Answers even when setup is incomplete.
+    func health() async throws -> HealthReply {
+        try decode(HealthReply.self, try await call("GET", "health", timeout: 20, acceptAnyStatus: true))
+    }
+    func plugins() async throws -> PluginsReply { try decode(PluginsReply.self, try await call("GET", "mcp", timeout: 40)) }
     func resetConversation() async throws -> String {
         try decode(StatusReply.self, try await call("POST", "conversation/reset", body: json([:]))).message
     }
