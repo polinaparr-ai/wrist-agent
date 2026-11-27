@@ -19,6 +19,7 @@ say()  { printf "\n\033[1;34m▶ %s\033[0m\n" "$*"; }
 ok()   { printf "  \033[32m✓ %s\033[0m\n" "$*"; }
 warn() { printf "  \033[33m! %s\033[0m\n" "$*"; }
 ask()  { local a; read -r -p "  $1 [y/N] " a; [[ "$a" =~ ^[Yy] ]]; }
+ask_yes() { local a; read -r -p "  $1 [Y/n] " a; [[ ! "$a" =~ ^[Nn] ]]; }
 prompt_default() { local a; read -r -p "  $1 [$2]: " a; printf %s "${a:-$2}"; }
 UA="Mozilla/5.0 (Macintosh) WristAgentSetup/2"
 
@@ -138,8 +139,8 @@ put() { printf %s "$2" | $WR secret put "$1" >/dev/null; ok "saved secret $1"; }
 GATEWAY_TOKEN=""
 if [ -f "$WA/gateway_token" ] && has GATEWAY_TOKEN; then
   GATEWAY_TOKEN="$(cat "$WA/gateway_token")"
-elif has GATEWAY_TOKEN && ! ask "A gateway token already exists. Make a new one? (only if you don't have the old one)"; then
-  warn "keeping the existing token — enter it in the iPhone app's Settings yourself"
+elif has GATEWAY_TOKEN && ! ask_yes "Your server has an app password this Mac doesn't know, so it can't show the pairing QR code. Make a new one? (apps already paired will need to scan the new code)"; then
+  warn "keeping the existing password — enter it in the iPhone app's Settings yourself"
 else
   GATEWAY_TOKEN="$(openssl rand -hex 32)"; put GATEWAY_TOKEN "$GATEWAY_TOKEN"
 fi
@@ -181,10 +182,15 @@ if curl -s -A "$UA" "$URL/health" | grep -q '"configured"'; then ok "health chec
 # ---------- Gmail (optional) ----------
 say "Gmail (optional)"
 if has GOOGLE_REFRESH_TOKEN; then ok "already connected"
-elif ask "Connect Gmail now? You need a Google OAuth client ID + secret — see README › Gmail."; then
-  read -r -p "  Client ID: " GID
-  read -r -s -p "  Client secret (hidden): " GSECRET; echo
-  python3 "$ROOT/mac/google_auth.py" "$GID" "$GSECRET" "$ROOT/backend"
+elif ask "Connect Gmail now? You need a Google OAuth Desktop client — see README › Gmail."; then
+  GJSON="$(ls -t "$HOME"/Downloads/client_secret_*.json 2>/dev/null | head -1 || true)"
+  if [ -n "$GJSON" ] && ask_yes "Use the client file you downloaded ($(basename "$GJSON"))?"; then
+    python3 "$ROOT/mac/google_auth.py" "$GJSON" "$ROOT/backend"
+  else
+    read -r -p "  Client ID: " GID
+    read -r -s -p "  Client secret (hidden): " GSECRET; echo
+    python3 "$ROOT/mac/google_auth.py" "$GID" "$GSECRET" "$ROOT/backend"
+  fi
 else ok "skipped — run  bash setup.sh  again any time to add it"; fi
 
 # ---------- Mac agent ----------
@@ -211,9 +217,12 @@ cat <<EOF
 EOF
 if [ -n "$GATEWAY_TOKEN" ]; then
   LINK="wristagent://setup?url=$URL&token=$GATEWAY_TOKEN"
-  echo "  2. Point your iPhone Camera at this code and tap the Wrist Agent link:"
+  echo "  2. Point your iPhone Camera at this code and tap the Wrist Agent link."
+  echo "     It's also opening as a picture, in case it doesn't fit here:"
   echo
   qrencode -t ANSIUTF8 -m 2 "$LINK"
+  QR="$WA/pair-qr.png"
+  qrencode -s 12 -o "$QR" "$LINK" && chmod 600 "$QR" && open "$QR" 2>/dev/null || true
   echo "     (Keep this code private — it's your access key. Re-show it with:  bash setup.sh)"
 else
   echo "  2. In the iPhone app › Settings, enter $URL and your existing gateway token."

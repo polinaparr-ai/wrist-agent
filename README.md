@@ -82,12 +82,19 @@ A free Apple ID works, but apps you install from Xcode stop working after 7 days
 
 ### Gmail (optional)
 
-1. In [Google Cloud Console](https://console.cloud.google.com), create a project and enable the **Gmail API**.
-2. Open the **OAuth consent screen**, choose **External**, and add yourself as a test user. Then click **Publish app**. While an app is in *Testing*, Google expires its sign-in every 7 days. An unverified app is fine for personal use.
-3. Open **Credentials › Create credentials › OAuth client ID › Desktop app**, and copy the client ID and secret.
-4. Run `bash setup.sh` again and answer **y** when it asks about Gmail.
+Takes about 5 minutes in [Google Cloud Console](https://console.cloud.google.com), signed in with the Gmail account you want to use:
+
+1. **Turn on the Gmail API:** open [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) and click **Enable**.
+2. **Set up sign-in:** open **Google Auth Platform** and click **Get started**. Enter an app name (e.g. Wrist Agent) and your email, choose **External**, add your email as the contact, tick the policy box and click **Create**.
+3. **Add yourself as a test user:** go to **Audience › Test users › Add users**, type your Gmail address, press Enter, click **Save**, and **check it appears in the list**. Without this, Google shows *Error 403: access_denied*.
+4. **Create the client:** go to **Clients › Create client**, choose **Desktop app**, click **Create**, then **Download JSON**.
+5. Run `bash setup.sh` and answer **y** to Gmail. It finds the downloaded file in your Downloads folder by itself.
+
+When Google says *"Google hasn't verified this app"*, click **Continue**: it's your own app.
 
 The agent asks only for *read* and *send* access to Gmail. It never deletes anything.
+
+**Signed out after a week?** Apps in Google's *Testing* mode get signed out every 7 days. Run `bash setup.sh` and answer **y** to Gmail again. To stop that, publish the app under **Audience › Publish app**, which needs a home page and privacy policy link on the **Branding** page. An unverified app is fine for personal use.
 
 ## Choosing a model
 
@@ -163,6 +170,10 @@ After editing `config.json`, run `bash mac/install.sh` to restart the Mac agent.
 |---|---|
 | `brew: command not found` | Install Homebrew (the command is shown by setup.sh), then run it again. |
 | Cloudflare sign-in keeps failing | setup.sh switches to an API token automatically. Follow its on-screen steps. |
+| Google shows *Error 403: access_denied* | Add your Gmail address as a test user (README › Gmail, step 3), check it's in the list, then run `bash setup.sh` again. |
+| Gmail stopped working after a week | Run `bash setup.sh` and answer **y** to Gmail (Testing-mode apps get signed out every 7 days). |
+| No QR code / it doesn't fit in Terminal | setup.sh also opens it as a picture. If it said it kept the existing password, run it again and answer **y** to making a new one. |
+| Two Wrist Agent apps on your phone | Your App ID changed. Keep the new one (it has an **Activity** tab), delete the old one, and scan the QR code. |
 | Watch says "Route not found" | The watch is running an older build. Run the **WristAgentWatch** scheme from Xcode. |
 | "Transcription failed" | Check your OpenAI billing. Try `TRANSCRIPTION_MODEL = "whisper-1"` in `wrangler.toml`, then run `npm run deploy` in `backend/`. |
 | Mac jobs stuck on *queued* | Run `tail ~/.wrist-agent/agent.log` and `python3 ~/.wrist-agent/agent.py --check`. |
