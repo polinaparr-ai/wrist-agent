@@ -70,3 +70,20 @@ targets:
         CFBundleDisplayName: Wrist Agent
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+schemes:
+  WristAgent:
+    build:
+      targets:
+        WristAgent: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+  WristAgentWatch:
+    build:
+      targets:
+        WristAgentWatch: all
+    run:
+      config: Debug
+    archive:
+      config: Release
