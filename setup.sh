@@ -108,7 +108,23 @@ if [ -z "$DB_ID" ]; then
   DB_ID="$(db_id)"
 fi
 [ -n "$DB_ID" ] || { warn "Couldn't find or create the database."; exit 1; }
+# ---------- model ----------
+if [ -z "${WA_PROVIDER:-}" ]; then
+  say "Which AI should run the agent? (asked once)"
+  echo "    1) OpenAI   2) Claude (Anthropic)   3) Another OpenAI-compatible API (OpenRouter, Groq, Gemini…)"
+  case "$(prompt_default "Choose 1, 2 or 3" "1")" in
+    2) WA_PROVIDER=anthropic ;;
+    3) WA_PROVIDER=openai-compatible
+       WA_MODEL_BASE_URL="$(prompt_default "API base URL" "https://openrouter.ai/api/v1")"
+       WA_MODEL="$(prompt_default "Model name (as the API spells it)" "")" ;;
+    *) WA_PROVIDER=openai ;;
+  esac
+  { echo "WA_PROVIDER=\"$WA_PROVIDER\""; echo "WA_MODEL=\"${WA_MODEL:-}\""; echo "WA_MODEL_BASE_URL=\"${WA_MODEL_BASE_URL:-}\""; } >> "$ENVF"
+fi
 sed -i '' -e "s/^database_id = .*/database_id = \"$DB_ID\"/" \
+          -e "s#^MODEL_PROVIDER = \"[^\"]*\"#MODEL_PROVIDER = \"$WA_PROVIDER\"#" \
+          -e "s#^MODEL = \"[^\"]*\"#MODEL = \"${WA_MODEL:-}\"#" \
+          -e "s#^MODEL_BASE_URL = \"[^\"]*\"#MODEL_BASE_URL = \"${WA_MODEL_BASE_URL:-}\"#" \
           -e "s#^USER_NAME = .*#USER_NAME = \"${WA_NAME//\"/}\"#" \
           -e "s#^TIMEZONE = .*#TIMEZONE = \"$WA_TZ\"#" wrangler.toml
 echo "  Creating tables (type y and press Enter if asked)…"
@@ -136,8 +152,19 @@ else
   printf %s "$MAC_TOKEN" > "$WA/mac_token"; chmod 600 "$WA/mac_token"
 fi
 
-if ! has OPENAI_API_KEY; then
-  echo "  The agent runs on OpenAI. Create a key at https://platform.openai.com/api-keys (needs API billing)."
+if [ "$WA_PROVIDER" = anthropic ] && ! has ANTHROPIC_API_KEY; then
+  echo "  Create a Claude API key at https://platform.claude.com (API keys page; needs API billing)."
+  read -r -s -p "  Paste your Anthropic API key (hidden): " KEY; echo
+  put ANTHROPIC_API_KEY "$KEY"
+fi
+if [ "$WA_PROVIDER" = openai-compatible ] && ! has MODEL_API_KEY; then
+  read -r -s -p "  Paste the API key for $WA_MODEL_BASE_URL (hidden; Enter if none): " KEY; echo
+  if [ -n "$KEY" ]; then put MODEL_API_KEY "$KEY"; fi
+fi
+if ! has OPENAI_API_KEY && ! has TRANSCRIPTION_API_KEY; then
+  if [ "$WA_PROVIDER" = openai ]; then echo "  The agent runs on OpenAI."
+  else echo "  Speech-to-text uses OpenAI (or see README › Choosing a model to use Groq instead)."; fi
+  echo "  Create a key at https://platform.openai.com/api-keys (needs API billing)."
   read -r -s -p "  Paste your OpenAI API key (hidden): " KEY; echo
   put OPENAI_API_KEY "$KEY"
 fi

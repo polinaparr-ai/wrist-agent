@@ -6,7 +6,9 @@ workers_dev = true
 [vars]
 USER_NAME = ""   # setup.sh fills in your first name
 TIMEZONE = "UTC"  # setup.sh fills in your time zone
-OPENAI_MODEL = "gpt-5-mini"
+MODEL_PROVIDER = "openai"  # openai | anthropic | openai-compatible  (setup.sh asks)
+MODEL = ""                 # blank = provider default: gpt-5-mini / claude-haiku-5-5
+MODEL_BASE_URL = ""        # openai-compatible only, e.g. https://openrouter.ai/api/v1
 TRANSCRIPTION_MODEL = "gpt-4o-transcribe"
 
 # Same database the old version used. Find the id with:  npx wrangler d1 list
@@ -18,5 +20,9 @@ database_id = "REPLACE_WITH_DATABASE_UUID"
 # Secrets (set with `npx wrangler secret put NAME`, never in this file):
 #   GATEWAY_TOKEN        - existing; the watch/iPhone use it
 #   MAC_TOKEN            - new; the Mac agent uses it
-#   OPENAI_API_KEY       - existing
+#   OPENAI_API_KEY       - OpenAI models, and speech-to-text
+#   ANTHROPIC_API_KEY    - if MODEL_PROVIDER = "anthropic"
+#   MODEL_API_KEY        - if MODEL_PROVIDER = "openai-compatible" and the endpoint needs a key
+#   TRANSCRIPTION_API_KEY - optional; with a TRANSCRIPTION_BASE_URL var, use e.g. Groq instead of OpenAI for speech-to-text
+#   MCP_SERVERS          - optional; JSON list of remote MCP servers (see README › Plugins)
 #   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN - Gmail (from mac/google_auth.py)
