@@ -39,7 +39,7 @@ export function providerName(env) {
   return PROVIDERS[String(env.MODEL_PROVIDER || "openai").trim().toLowerCase()] ?? null;
 }
 
-const DEFAULT_MODELS = { openai: "gpt-5-mini", anthropic: "claude-haiku-5-5" };
+export const DEFAULT_MODELS = { openai: "gpt-6-luna", anthropic: "claude-haiku-5-5" };
 
 export function modelName(env) {
   const p = providerName(env);
@@ -152,14 +152,23 @@ function alternating(history) {
   return out;
 }
 
+// Models that can hand a refused request to another Claude model server-side.
+const FALLBACK_MODELS = /^claude-(fable-5|mythos-5|opus-5|sonnet-5-5)/;
+
 function anthropicSession(env) {
   const model = modelName(env);
   const state = { webSearch: env.WEB_SEARCH !== "off" };
+  const fallbacks = FALLBACK_MODELS.test(model);
   let system = "", tools = [], messages = [];
   const send = searchFallback(state, () => postJson("https://api.anthropic.com/v1/messages",
-    { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
     {
-      model, system, messages, max_tokens: Number(env.MAX_TOKENS) || 1024,
+      "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01",
+      ...(fallbacks ? { "anthropic-beta": "server-side-fallback-2026-07-01" } : {}),
+    },
+    {
+      model, system, messages, max_tokens: Number(env.MAX_TOKENS) || 4096,
+      ...(env.EFFORT ? { output_config: { effort: env.EFFORT } } : {}),
+      ...(fallbacks ? { fallbacks: "default" } : {}),
       tools: [
         ...tools.map(t => ({ name: t.name, description: t.description, input_schema: t.parameters })),
         ...(state.webSearch ? [{ type: env.ANTHROPIC_WEB_SEARCH_TOOL || "web_search_20250305", name: "web_search", max_uses: 3 }] : []),

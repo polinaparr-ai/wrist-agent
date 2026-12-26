@@ -7,11 +7,21 @@ CREATE TABLE IF NOT EXISTS wa_notes (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
--- Rolling conversation history the agent sees on every request.
+-- Topics: separate conversations. (Older databases get these added by the
+-- Worker itself on first use; see ensureTopics in worker.mjs.)
+CREATE TABLE IF NOT EXISTS wa_conversations (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- Conversation history; the agent sees the recent turns of the current topic.
 CREATE TABLE IF NOT EXISTS wa_messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
   content TEXT NOT NULL,
+  conversation_id TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 

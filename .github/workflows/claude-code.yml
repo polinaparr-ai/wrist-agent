@@ -1,0 +1,37 @@
+# Claude Code for Wrist Agent's cloud coding.
+# Copy to .github/workflows/claude-code.yml in each repo you want to code on from
+# your watch, and add a repository secret CLAUDE_CODE_OAUTH_TOKEN (run
+# `claude setup-token` on your Mac; it uses your Claude Pro/Max plan, not API credit).
+#
+# Wrist Agent opens an issue that mentions @claude; this runs Claude Code on it,
+# which pushes a branch and links a pull request in its comment. Only you and
+# your collaborators can trigger it, so strangers can't spend your plan on a public repo.
+name: Claude Code
+on:
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  id-token: write
+
+jobs:
+  claude:
+    if: >-
+      (github.event_name == 'issues' && contains(github.event.issue.body, '@claude') &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association)) ||
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@claude') &&
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

@@ -109,6 +109,24 @@ struct AskReply: Decodable {
     let status: String?
     let message: String
     let action: PendingAction?
+    let conversation_id: String?
+    let conversation_title: String?
+}
+
+/// A topic: one separate conversation with the agent.
+struct Topic: Decodable, Identifiable, Equatable {
+    let id: String
+    let title: String
+    let updated_at: String
+    let messages: Int
+    let preview: String?
+}
+
+struct TopicDetail: Decodable {
+    struct Message: Decodable { let role: String; let content: String; let created_at: String }
+    let id: String
+    let title: String
+    let messages: [Message]
 }
 
 struct StatusReply: Decodable {
@@ -143,12 +161,31 @@ struct Fact: Decodable, Identifiable {
     let fact: String
 }
 
+/// Settings you can change from the app; stored on your gateway (API keys stay as Worker secrets).
+struct AppSettings: Decodable {
+    struct Plugin: Decodable { let name: String; let url: String; let confirm: String; let token: String }
+    struct Provider: Decodable, Identifiable { let id: String; let ready: Bool; let default_model: String }
+    struct Effective: Decodable { let provider: String?; let model: String }
+    let provider: String?
+    let model: String?
+    let instructions: String
+    let plugins: [Plugin]
+    let code_repos: [String: String]
+    let effective: Effective
+    let providers: [Provider]
+    let server_plugins: [String]
+    let github: Bool
+}
+
+struct GoogleAccess: Decodable { let gmail: Bool; let calendar: Bool; let tasks: Bool; let drive: Bool }
+
 struct HealthReply: Decodable {
     struct Model: Decodable { let provider: String?; let name: String?; let problem: String? }
     let status: String
     let model: Model?
     let transcription: Bool?
     let gmail: Bool?
+    let google: GoogleAccess?
     let mac_token: Bool?
     let mcp_servers: Int?
     let mcp_problem: String?
@@ -165,6 +202,7 @@ private struct Transcript: Decodable { let transcript: String }
 private struct NotesReply: Decodable { let notes: [Note] }
 struct JobsReply: Decodable { let jobs: [Job]; let mac: MacStatus }
 private struct FactsReply: Decodable { let facts: [Fact] }
+private struct TopicsReply: Decodable { let conversations: [Topic] }
 
 func friendlyDate(_ iso: String) -> String {
     let parser = ISO8601DateFormatter()
@@ -222,8 +260,32 @@ struct Gateway {
         let data = try await call("POST", "audio", body: Data(contentsOf: file), type: "audio/mp4", timeout: 120)
         return try decode(Transcript.self, data).transcript
     }
-    func ask(_ text: String, id: String) async throws -> AskReply {
-        try decode(AskReply.self, try await call("POST", "ask", body: json(["text": text, "request_id": id]), timeout: 150))
+    /// With no `conversationID` the gateway carries on the latest topic if it was used in the last
+    /// 30 minutes (what the watch wants); `newConversation` always starts a fresh one.
+    func ask(_ text: String, id: String, conversationID: String? = nil, newConversation: Bool = false) async throws -> AskReply {
+        var body: [String: Any] = ["text": text, "request_id": id]
+        if let conversationID { body["conversation_id"] = conversationID }
+        if newConversation { body["new_conversation"] = true }
+        return try decode(AskReply.self, try await call("POST", "ask", body: json(body), timeout: 150))
+    }
+    /// Names and terms that help speech-to-text (stored on your gateway, not in the app).
+    func vocabulary() async throws -> [String] {
+        struct R: Decodable { let words: [String] }
+        return try decode(R.self, try await call("GET", "vocabulary")).words
+    }
+    func saveVocabulary(_ text: String) async throws -> [String] {
+        struct R: Decodable { let words: [String] }
+        return try decode(R.self, try await call("PUT", "vocabulary", body: json(["text": text]))).words
+    }
+    func settings() async throws -> AppSettings { try decode(AppSettings.self, try await call("GET", "settings")) }
+    func saveSettings(_ changes: [String: Any]) async throws -> AppSettings {
+        try decode(AppSettings.self, try await call("PUT", "settings", body: json(changes)))
+    }
+    func topics() async throws -> [Topic] { try decode(TopicsReply.self, try await call("GET", "conversations")).conversations }
+    func topic(_ id: String) async throws -> TopicDetail { try decode(TopicDetail.self, try await call("GET", "conversations/\(id)")) }
+    func deleteTopic(_ id: String) async throws { _ = try await call("DELETE", "conversations/\(id)") }
+    func renameTopic(_ id: String, to title: String) async throws {
+        _ = try await call("PATCH", "conversations/\(id)", body: json(["title": title]))
     }
     func saveNote(_ text: String, id: String) async throws -> StatusReply {
         try decode(StatusReply.self, try await call("POST", "notes", body: json(["text": text, "request_id": id])))

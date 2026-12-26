@@ -29,6 +29,7 @@ targets:
       path: Phone/Info.plist
       properties:
         CFBundleDisplayName: Wrist Agent
+        NSMicrophoneUsageDescription: Wrist Agent records your question when you tap the swarm or the microphone.
         UILaunchScreen: {}
         CFBundleURLTypes:
           - CFBundleURLName: wristagent

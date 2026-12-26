@@ -6,6 +6,8 @@ Polls the Cloudflare gateway for jobs and runs them on this Mac:
   play_music       -> opens the song on YouTube in your default browser
   calendar_*       -> Calendar via a small EventKit helper (iCloud calendars sync to your phone)
   reminder*        -> Reminders via the same helper
+  chats_*/chat_*   -> Messages and WhatsApp (messaging.py)
+  titan_*          -> Titan email over IMAP/SMTP (messaging.py)
 
 Standard library only. Config lives in ~/.wrist-agent/config.json (see config.example.json).
 Run `python3 agent.py --check` to test the setup; install.sh runs it under launchd.
@@ -23,6 +25,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import messaging  # noqa: E402
 
 HOME = Path.home()
 WA_DIR = HOME / ".wrist-agent"
@@ -186,6 +191,7 @@ HANDLERS = {
     "calendar_add": lambda cfg, p: eventkit("add-event", p),
     "reminders_list": lambda cfg, p: eventkit("reminders", p),
     "reminder_add": lambda cfg, p: eventkit("add-reminder", p),
+    **messaging.handlers(SSL),
 }
 
 
@@ -212,10 +218,14 @@ def main_loop():
             log("eventkit access:", eventkit("access", {}))
         except Exception as e:
             log("eventkit access check failed:", e)
+    feats, feats_at = messaging.features(cfg), time.time()
+    log("messaging:", ", ".join(feats) or "none (see README › Messages, WhatsApp and Titan)")
     backoff = cfg["poll_seconds"]
     while True:
+        if time.time() - feats_at > 300:  # pick up new permissions without a restart
+            feats, feats_at = messaging.features(cfg), time.time()
         try:
-            data = http_json(cfg, "/mac/poll", {"projects": sorted(cfg["projects"]), "coder": cfg["coder"]})
+            data = http_json(cfg, "/mac/poll", {"projects": sorted(cfg["projects"]), "coder": cfg["coder"], "features": feats})
             backoff = cfg["poll_seconds"]
             job = data.get("job")
             if job:
@@ -252,6 +262,16 @@ def check():
         print(f"Project {name}: {path} {'ok' if exists else 'MISSING'}")
         ok = ok and exists
     print("Calendar helper:", "ok" if HELPER.exists() else "missing")
+    feats = messaging.features(cfg)
+    for name in ("messages", "whatsapp"):
+        print(f"{name.capitalize()}:", "ok" if name in feats else "off (needs Full Disk Access, or not on this Mac)")
+    if (cfg.get("titan") or {}).get("email"):
+        try:
+            messaging._imap(cfg, SSL).logout()
+            print("Titan:", "ok")
+        except Exception as e:
+            ok = False
+            print("Titan:", e)
     return 0 if ok else 1
 
 

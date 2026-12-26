@@ -179,10 +179,10 @@ ok "live at $URL"
 sleep 3
 if curl -s -A "$UA" "$URL/health" | grep -q '"configured"'; then ok "health check passed"; else warn "health check not passing yet — open $URL/health"; fi
 
-# ---------- Gmail (optional) ----------
-say "Gmail (optional)"
-if has GOOGLE_REFRESH_TOKEN; then ok "already connected"
-elif ask "Connect Gmail now? You need a Google OAuth Desktop client — see README › Gmail."; then
+# ---------- Google: Gmail, Calendar, Tasks, Drive (optional) ----------
+say "Google: Gmail, Calendar, Tasks, Drive (optional)"
+if has GOOGLE_REFRESH_TOKEN && ! ask "Google is connected. Sign in again (e.g. to add Calendar, Tasks and Drive)?"; then ok "keeping your current sign-in"
+elif has GOOGLE_REFRESH_TOKEN || ask "Connect Google now? You need a Google OAuth Desktop client — see README › Gmail."; then
   GJSON="$(ls -t "$HOME"/Downloads/client_secret_*.json 2>/dev/null | head -1 || true)"
   if [ -n "$GJSON" ] && ask_yes "Use the client file you downloaded ($(basename "$GJSON"))?"; then
     python3 "$ROOT/mac/google_auth.py" "$GJSON" "$ROOT/backend"

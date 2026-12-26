@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-time Gmail sign-in for Wrist Agent.
+"""One-time Google sign-in for Wrist Agent (Gmail, Calendar, Tasks, Drive).
 
 Usage:  python3 google_auth.py CLIENT_ID CLIENT_SECRET [path/to/backend]
    or:  python3 google_auth.py path/to/client_secret_….json [path/to/backend]
@@ -7,7 +7,10 @@ Usage:  python3 google_auth.py CLIENT_ID CLIENT_SECRET [path/to/backend]
 Opens Google sign-in in your browser, captures the result on 127.0.0.1, and
 prints a refresh token. If you pass the backend folder, it also stores the three
 GOOGLE_* secrets on your Cloudflare Worker with `npx wrangler secret put`.
-Scopes: read Gmail + send Gmail (nothing else).
+Scopes: read + send Gmail, Google Calendar, Google Tasks and Google Drive.
+Enable the Calendar, Tasks and Drive APIs in your Google Cloud project first
+(APIs & Services › Library). Run it again any time to upgrade an older,
+Gmail-only sign-in: the Worker uses Calendar, Tasks and Drive only once granted.
 """
 import http.server
 import json
@@ -21,7 +24,8 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-SCOPES = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send"
+SCOPES = " ".join("https://www.googleapis.com/auth/" + s for s in
+                  ["gmail.readonly", "gmail.send", "calendar", "tasks", "drive"])
 WAIT_SECONDS = 300
 
 ACCESS_HELP = """
@@ -113,7 +117,7 @@ def main():
     if backend:
         store_secrets(backend, [("GOOGLE_CLIENT_ID", client_id), ("GOOGLE_CLIENT_SECRET", client_secret),
                                 ("GOOGLE_REFRESH_TOKEN", refresh)])
-        print("✅ Gmail connected to your Worker.")
+        print("✅ Google (Gmail, Calendar, Tasks, Drive) connected to your Worker.")
     else:
         print("\nRefresh token (keep it private):\n" + refresh)
         print("\nStore it with:  npx wrangler secret put GOOGLE_REFRESH_TOKEN   (and the client id/secret)")

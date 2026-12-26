@@ -15,8 +15,10 @@ echo "Using Python: $PY ($("$PY" --version))"
 
 # Copy out of Downloads: background jobs can't read ~/Downloads without extra macOS permissions.
 cp "$DIR/agent.py" "$WA/agent.py"
+cp "$DIR/messaging.py" "$WA/messaging.py"
 
 echo "Building the Calendar/Reminders helper…"
+swiftc -O "$DIR/runner.swift" -o "$WA/wa-runner"
 swiftc -O "$DIR/eventkit_helper.swift" -o "$WA/wa-eventkit" \
   -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$DIR/helper-Info.plist"
 codesign -s - -f --identifier com.wristagent.eventkit "$WA/wa-eventkit"
@@ -64,7 +66,7 @@ cat > "$PLIST" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>Label</key><string>$LABEL</string>
-  <key>ProgramArguments</key><array><string>$PY</string><string>$WA/agent.py</string></array>
+  <key>ProgramArguments</key><array><string>$WA/wa-runner</string><string>$PY</string></array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>10</integer>
